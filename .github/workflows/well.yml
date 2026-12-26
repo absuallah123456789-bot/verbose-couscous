@@ -1,0 +1,49 @@
+name: Render and Release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+          pip install numpy pillow
+
+      - name: Run render.py
+        run: python render.py
+
+      - name: Find output mp4
+        id: find_mp4
+        run: |
+          MP4=$(find . -maxdepth 2 -name '*.mp4' -type f | head -n 1)
+          if [ -z "$MP4" ]; then
+            echo "No mp4 found!" >&2
+            exit 1
+          fi
+          echo "mp4=$MP4" >> "$GITHUB_OUTPUT"
+          echo "Found: $MP4"
+
+      - name: Create tag and release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          MP4: ${{ steps.find_mp4.outputs.mp4 }}
+        run: |
+          TAG="v$(date +%Y.%m.%d-%H%M%S)"
+          git tag "$TAG"
+          git push origin "$TAG"
+
+          gh release create "$TAG" "$MP4" \
+            --title "Release $TAG" \
+            --notes "Auto-generated release from commit ${{ github.sha }}"
